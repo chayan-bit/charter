@@ -20,7 +20,9 @@
             pkgs.git
             pkgs.cargo-audit
             pkgs.nodejs_22
-          ];
+          ]
+          # charter-room runs tainted commands under bwrap on Linux (docs/p7/room.md).
+          ++ pkgs.lib.optionals pkgs.stdenv.isLinux [ pkgs.bubblewrap ];
         };
       });
     };

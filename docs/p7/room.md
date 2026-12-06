@@ -51,6 +51,20 @@ A `Request` `[uri, verb, lease, key, sig]` is signed by the grantee, so a lease 
 The owner serves a `read` only when the request and lease signatures hold, the grantee, verb and scope match (scope covers its URI and everything below it), `now <= not_after`, and the file is a regular file of at most 1 MiB; larger files move over the out-of-band data plane (Phase 2).
 A request carries no nonce yet, so a request captured on the wire could be replayed until the lease ends; it still reaches only the grantee's own channel, and the transports in slice 1d are encrypted.
 
+## Taint rule and sandbox
+
+Prompt wording is never a security control here; the rule is enforced in code on every tool call.
+A `Session` records the tier of every item it takes in, and one `Unknown`-tier item taints it for the rest of its life.
+A tainted session keeps only the read-only tools in `TAINTED_ALLOW` (`room_read`, `ctx_compile`).
+It is an allowlist on purpose: a tool added later is denied to tainted sessions until someone decides otherwise.
+`room_post` is not on it either, because a tainted agent's post would carry injected text into the room under a trusted key.
+
+Commands a tainted session runs go through `Sandbox`: no network, no home directory (so no `~/.ssh`, no `CHARTER_HOME`, no agent logins), the workdir as the only writable path, and an environment cleared down to `PATH`, `LANG`, `TERM` and `HOME=<workdir>`.
+Linux uses `bwrap --unshare-all` with the system directories bound read-only, so the network namespace has only `lo`; the repo's Linux dev shell ships `bubblewrap`.
+macOS uses `sandbox-exec` with a profile that denies the network and everything under `/Users` and `/private/var/root`, then allows back only the workdir.
+`Sandbox::new` runs a probe first and fails closed: where the sandbox does not work (no `bwrap`, or Ubuntu's AppArmor blocking unprivileged user namespaces), nothing tainted runs at all.
+`birdcage`, the one cross-platform sandbox crate, was not used: it is archived and GPL-3.0.
+
 ## Cost
 
 Each entry carries two composite signatures (2 x 3,373 bytes) and, once per author, a 1,984-byte public key.
@@ -59,7 +73,6 @@ That is about 7 KB per message on top of the body, held in local SQLite and sent
 ## Not in this slice
 
 - `env://` and `conn://` resources, directory listing, and the data plane: Phase 2.
-- The taint rule and the OS sandbox: slice 1c.
 - The MCP server, the bridge to T3's `/mcp` and the room UI: slice 1d.
 - GitHub and Charter identity providers and the `AnchorBackend` trait, behind `--features github,charter`: slice 1e, where they first have a caller.
 - Membership changes after `room.create`, `room/1` policy hooks and MLS encryption of entries.
