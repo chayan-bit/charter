@@ -154,4 +154,5 @@ A review `comment` or `approve` op may carry `comments`, each anchored to one li
 - Keepalive does not extend `cob` entities yet, so ops expire after the control lifetime unless someone extends them.
 - No completeness check: a withheld or expired op is simply absent, and ops that cite it as a parent are dropped.
 - No creator rule: an op is valid whichever EVM address created the entity, because the signature carries authorship.
-- No P2 encryption of payloads.
+- In a private repo (docs/p2/private-repos.md) an op's payload is sealed with the rest of its body, but `ag.cob`, `ag.type` and `ag.action` stay in plaintext next to `ag.nid` and `ag.h`.
+  An observer cannot read what an op says, but can see which object it belongs to, its type and action, and who signed it.
