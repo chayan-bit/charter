@@ -7,16 +7,20 @@
 
 mod entry;
 mod error;
+mod lease;
 mod log;
 mod p2p;
+mod resource;
 mod state;
 mod tier;
 mod z;
 
 pub use entry::{CREATE, Create, Entry, MAX_BODY, Member, Message, Submission};
 pub use error::{AuthError, RoomError};
+pub use lease::{Grant, Lease, Request};
 pub use log::{HostLog, read_entries, verify_file};
 pub use p2p::P2pIdentity;
+pub use resource::{Exports, MAX_FILE, PeerUri};
 pub use state::RoomState;
 pub use tier::{IdentityProvider, TrustTier, VerifiedEnvelope};
 pub use z::{parse_z, z};

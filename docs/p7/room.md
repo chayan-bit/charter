@@ -38,6 +38,19 @@ name = "alice"       # optional
 
 A nid not listed is `Unknown`: its entries are logged as data, and later slices taint any session that reads them.
 
+## Resources and leases
+
+A peer exports named mounts; nothing else on its machine is visible, and `peer://<owner nid>/<mount>/<path>` names a file in one.
+Inside a mount a hard deny-list always wins, whatever a lease says: names starting with `.env`, names ending in `.pem`, anything named `.ssh` or under `~/.ssh`, and anything git ignores.
+Git answers the last one itself (`git check-ignore --no-index`), so nested `.gitignore` files, `info/exclude` and global excludes all count, and a tracked file that matches an ignore rule is still denied; any other git failure denies.
+The checks run on the path asked for and again on the path after following symlinks, so a symlink can neither leave the mount nor give a denied file an innocent name.
+
+A lease is a `Grant` `[owner, grantee, scope, verbs, not_after, room, object_id]` signed by the resource owner.
+It never goes on chain: only the owner checks it, against its own key and its own clock, on every request.
+A `Request` `[uri, verb, lease, key, sig]` is signed by the grantee, so a lease is useless to anyone else.
+The owner serves a `read` only when the request and lease signatures hold, the grantee, verb and scope match (scope covers its URI and everything below it), `now <= not_after`, and the file is a regular file of at most 1 MiB; larger files move over the out-of-band data plane (Phase 2).
+A request carries no nonce yet, so a request captured on the wire could be replayed until the lease ends; it still reaches only the grantee's own channel, and the transports in slice 1d are encrypted.
+
 ## Cost
 
 Each entry carries two composite signatures (2 x 3,373 bytes) and, once per author, a 1,984-byte public key.
@@ -45,7 +58,7 @@ That is about 7 KB per message on top of the body, held in local SQLite and sent
 
 ## Not in this slice
 
-- Resources, leases and the deny-list (`peer://`, `env://`, `conn://`): slice 1b.
+- `env://` and `conn://` resources, directory listing, and the data plane: Phase 2.
 - The taint rule and the OS sandbox: slice 1c.
 - The MCP server, the bridge to T3's `/mcp` and the room UI: slice 1d.
 - GitHub and Charter identity providers and the `AnchorBackend` trait, behind `--features github,charter`: slice 1e, where they first have a caller.
