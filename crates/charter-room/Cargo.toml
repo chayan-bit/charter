@@ -1,0 +1,28 @@
+[package]
+name = "charter-room"
+description = "Live room: one host keeps a signed, hash-chained log that any peer verifies offline"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+# No Arkiv, wallet or GitHub dependency: rooms must work in pure P2P mode (docs/p7/room.md).
+[dependencies]
+charter-crypto = { path = "../charter-crypto" }
+# Already in the tree through other workspace dependencies.
+async-trait = "0.1"
+bs58 = "0.5"
+minicbor = { version = "2", features = ["alloc", "derive"] }
+# Already in the tree through openmls; bundled so no system SQLite is needed on any host.
+rusqlite = { version = "0.40", features = ["bundled"] }
+serde = { version = "1", features = ["derive"] }
+thiserror = "2"
+toml = "1"
+
+[dev-dependencies]
+tempfile = "3"
+tokio = { version = "1", features = ["macros", "rt"] }
