@@ -13,7 +13,7 @@ fn reading_a_strangers_entry_taints_the_session() {
     let dir = tempfile::tempdir().expect("tmp");
     let members = [(key(2).public_key().nid(), TrustTier::Maintainer)];
     let mut log = HostLog::create(
-        &dir.path().join("r.sqlite"),
+        &dir.path().join("r.log"),
         key(1),
         "p2p:demo",
         "t/1",

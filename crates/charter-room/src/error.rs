@@ -8,8 +8,8 @@ pub enum RoomError {
     Chain { seq: u64, why: String },
     #[error("rejected: {0}")]
     Rejected(String),
-    #[error(transparent)]
-    Sqlite(#[from] rusqlite::Error),
+    #[error("io: {0}")]
+    Io(String),
     #[error(transparent)]
     Crypto(#[from] charter_crypto::CryptoError),
 }

@@ -6,7 +6,6 @@ use charter_room::{
     HostLog, IdentityProvider, Message, P2pIdentity, RoomError, TrustTier, read_entries,
     verify_file, z,
 };
-use rusqlite::{Connection, params};
 use std::path::{Path, PathBuf};
 
 fn key(n: u8) -> SecretKey {
@@ -27,7 +26,7 @@ fn say(room: [u8; 32], who: &SecretKey, text: &str, seen: u64) -> charter_room::
 
 /// Host (1) with a maintainer (2) and an agent (3); a stranger (9) posts data.
 fn room(dir: &Path) -> (PathBuf, HostLog) {
-    let path = dir.join("room.sqlite");
+    let path = dir.join("room.log");
     let members = [
         (key(2).public_key().nid(), TrustTier::Maintainer),
         (key(3).public_key().nid(), TrustTier::GrantedAgent),
@@ -44,19 +43,21 @@ fn room(dir: &Path) -> (PathBuf, HostLog) {
     (path, log)
 }
 
+/// A peer's copy of the host's file, taken after the host closed it (Windows locks are mandatory).
 fn copy(dir: &Path, from: &Path) -> PathBuf {
-    let to = dir.join("peer.sqlite");
+    let to = dir.join("peer.log");
     std::fs::copy(from, &to).expect("copy");
     to
 }
 
-fn edit(path: &Path, sql: &str, seq: i64, bytes: Option<Vec<u8>>) {
-    let db = Connection::open(path).expect("open copy");
-    match bytes {
-        Some(b) => db.execute(sql, params![b, seq]),
-        None => db.execute(sql, params![seq]),
+/// Rewrites a log file from records, in the on-disk framing `u32be len || entry`.
+fn write_records(path: &Path, recs: &[Vec<u8>]) {
+    let mut out = Vec::new();
+    for r in recs {
+        out.extend_from_slice(&u32::try_from(r.len()).expect("len").to_be_bytes());
+        out.extend_from_slice(r);
     }
-    .expect("edit copy");
+    std::fs::write(path, out).expect("write copy");
 }
 
 fn chain_error(r: Result<charter_room::RoomState, RoomError>) -> String {
@@ -92,20 +93,16 @@ fn peer_verifies_copy_offline() {
 #[test]
 fn tampered_body_is_detected() {
     let dir = tempfile::tempdir().expect("tmp");
-    let (path, _log) = room(dir.path());
+    let (path, log) = room(dir.path());
+    drop(log);
     let peer = copy(dir.path(), &path);
-    let mut raw = read_entries(&peer).expect("read").remove(2);
-    let at = raw
+    let mut recs = read_entries(&peer).expect("read");
+    let at = recs[2]
         .windows(5)
         .position(|w| w == b"on it")
         .expect("body in entry");
-    raw[at] = b'O';
-    edit(
-        &peer,
-        "UPDATE entry SET bytes = ?1 WHERE seq = ?2",
-        2,
-        Some(raw),
-    );
+    recs[2][at] = b'O';
+    write_records(&peer, &recs);
     let err = chain_error(verify_file(&peer));
     assert!(err.contains("bad signature"), "{err}");
 }
@@ -113,9 +110,12 @@ fn tampered_body_is_detected() {
 #[test]
 fn missing_entry_is_detected() {
     let dir = tempfile::tempdir().expect("tmp");
-    let (path, _log) = room(dir.path());
+    let (path, log) = room(dir.path());
+    drop(log);
     let peer = copy(dir.path(), &path);
-    edit(&peer, "DELETE FROM entry WHERE seq = ?1", 3, None);
+    let mut recs = read_entries(&peer).expect("read");
+    recs.remove(3);
+    write_records(&peer, &recs);
     let err = chain_error(verify_file(&peer));
     assert!(err.contains("seq 4"), "{err}");
 }
@@ -151,8 +151,57 @@ fn reopen_needs_the_host_key_and_keeps_appending() {
     let e = log.submit(&say(r, &key(3), "back", 4)).expect("append");
     assert_eq!(e.seq, 5);
     assert!(e.key.is_empty(), "known author's key is not repeated");
-    assert_eq!(verify_file(&path).expect("verify").len, 6);
     assert_eq!(log.entries(5).expect("tail").len(), 1);
+    drop(log);
+    assert_eq!(verify_file(&path).expect("verify").len, 6);
+}
+
+#[test]
+fn one_host_process_per_log() {
+    let dir = tempfile::tempdir().expect("tmp");
+    let (path, log) = room(dir.path());
+    let err = HostLog::open(&path, key(1))
+        .err()
+        .expect("second writer refused");
+    assert!(err.to_string().contains("another host process"), "{err}");
+    drop(log);
+    assert!(HostLog::open(&path, key(1)).is_ok());
+}
+
+#[test]
+fn cut_off_tail_fails_a_copy_and_the_host_repairs_it() {
+    let dir = tempfile::tempdir().expect("tmp");
+    let (path, log) = room(dir.path());
+    drop(log);
+    // A crash mid-append: a length header promising more bytes than were written.
+    let mut bytes = std::fs::read(&path).expect("read");
+    bytes.extend_from_slice(&[0, 0, 1, 0, 0xA5, 0xA5]);
+    std::fs::write(&path, &bytes).expect("write");
+    let err = verify_file(&path).expect_err("cut-off copy refused");
+    assert!(err.to_string().contains("cut off"), "{err}");
+    let mut log = HostLog::open(&path, key(1)).expect("host repairs");
+    let r = log.state().room;
+    assert_eq!(
+        log.submit(&say(r, &key(2), "after crash", 4))
+            .expect("append")
+            .seq,
+        5
+    );
+    drop(log);
+    assert_eq!(verify_file(&path).expect("clean chain").len, 6);
+}
+
+#[test]
+fn oversized_or_empty_records_are_refused() {
+    let dir = tempfile::tempdir().expect("tmp");
+    let p = dir.path().join("bad.log");
+    std::fs::write(&p, [0xFF, 0xFF, 0xFF, 0xFF, 1, 2, 3]).expect("write");
+    assert!(
+        read_entries(&p).is_err(),
+        "a 4 GiB length is never allocated"
+    );
+    std::fs::write(&p, [0, 0, 0, 0]).expect("write");
+    assert!(read_entries(&p).is_err());
 }
 
 #[test]

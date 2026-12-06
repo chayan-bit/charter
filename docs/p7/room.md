@@ -7,7 +7,9 @@ Stock T3 Code reaches a room over MCP; nothing in T3 is forked.
 
 ## Log
 
-Exactly one host keeps a room's log, an append-only SQLite table of encoded entries in `seq` order.
+Exactly one host keeps a room's log, an append-only file of length-prefixed entries (`u32be len || entry`) in `seq` order.
+The host holds an exclusive OS lock on the file, writes each record in one write and fsyncs it; on reopen it drops a record cut off by a crash mid-append, and refuses records of 0 bytes or over 128 KiB, so a hostile copy cannot make a reader allocate more.
+The log is not SQLite: it only ever appends and reads in order, and Charter's lockfile pins `libsqlite3-sys` 0.38 through openmls, whose bundled SQLite carries CVE-2026-119375 (RUSTSEC-2026-0459), exactly the "open a database file someone else wrote" case a peer verifying a copied log would be in.
 An author signs a `Message` `[room, author, kind, body, seen]` and hands the host a `Submission` (the message, the author's public key and the signature).
 The host appends it as an `Entry` `[seq, prev, msg, key, sig, host_sig]`: `seq` is the next number, `prev` the hash of the previous entry, `key` the author's public key on their first entry only, and `host_sig` the host's countersignature over everything else.
 Every value is a canonical CBOR array and is decoded by re-encoding, as in charter-core, so one entry has exactly one byte string.
@@ -17,7 +19,7 @@ Entry 0 is a `room.create` signed and countersigned by the host.
 Its body names `repo_id`, `object_id` and the members with their tiers, and the room id is `H("charter-room/room", [host, repo_id, object_id])`, so one host binds one room to one object.
 
 There are no CRDTs and no merge rules: the host's order is the order.
-Peers replicate entries read-only and verify the chain offline with `RoomState::verify_chain` (or `verify_file` on a copied database).
+Peers replicate entries read-only and verify the chain offline with `RoomState::verify_chain` (or `verify_file` on a copied log file).
 The host appends through the same `RoomState::apply` a peer runs, so it cannot write a chain peers would reject.
 A peer rejects a broken `seq` or `prev`, a second `room.create`, an author key that is missing or repeated, a bad author or host signature, a message logged twice, a `seen` from the future, a kind over 64 bytes and a body over 64 KiB.
 
@@ -68,7 +70,7 @@ macOS uses `sandbox-exec` with a profile that denies the network and everything 
 ## Cost
 
 Each entry carries two composite signatures (2 x 3,373 bytes) and, once per author, a 1,984-byte public key.
-That is about 7 KB per message on top of the body, held in local SQLite and sent between peers over the tailnet; nothing touches Arkiv, so no Charter operation gets slower or more expensive.
+That is about 7 KB per message on top of the body, held in a local file and sent between peers over the tailnet; nothing touches Arkiv, so no Charter operation gets slower or more expensive.
 
 ## Not in this slice
 

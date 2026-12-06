@@ -17,8 +17,6 @@ charter-crypto = { path = "../charter-crypto" }
 async-trait = "0.1"
 bs58 = "0.5"
 minicbor = { version = "2", features = ["alloc", "derive"] }
-# Already in the tree through openmls; bundled so no system SQLite is needed on any host.
-rusqlite = { version = "0.40", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
 thiserror = "2"
 toml = "1"

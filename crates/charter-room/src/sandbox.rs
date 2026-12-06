@@ -78,7 +78,7 @@ impl Sandbox {
     #[cfg(not(any(target_os = "linux", target_os = "macos")))]
     fn raw(&self, _program: &str, _args: &[&str]) -> Command {
         // No supported sandbox: a command that always fails, so `new` refuses.
-        Command::new("charter-room-no-sandbox-on-this-os")
+        self.env(Command::new("charter-room-no-sandbox-on-this-os"))
     }
 
     /// SBPL: deny the network and every user's home, then allow back only the workdir.
