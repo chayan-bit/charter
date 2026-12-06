@@ -67,6 +67,22 @@ The script posts `pass` only when the suite exits 0 and `fail` for exit codes 1 
 A suite killed by a signal, an interrupted runner, or a failed fetch or checkout posts nothing, and the head is retried in the next round.
 It needs `chart`, `git` and `jq` on `PATH`.
 
+### Remote suite
+
+`scripts/remote-ci.sh [command...]` runs the suite (or any command) on a Linux host over ssh, so the runner key stays on its own machine while the build runs on a bigger one.
+It copies the working tree without `.git` and gitignored files into a named slot on the host, enters the repo's dev shell there, and returns the command's exit code, so `chart-ci.sh` posts exactly what the remote run returned.
+Each slot keeps its own source copy and cargo target, and a lock allows one run per slot, so a developer's check never races the runner.
+The `dev` slot copies `Cargo.lock` back after the run, so a dependency change made by the remote cargo is not lost; the `ci` slot runs patch code and copies nothing back.
+`CHARTER_REMOTE` picks the ssh host (default `az-core`) and `CHARTER_REMOTE_SLOT` the slot under `~/work/charter-ci` (default `dev`); the host needs `nix` with flakes, `rsync` and `flock`.
+Run it with no arguments before posting a patch, or point the runner at it:
+
+```sh
+CHARTER_CI_CMD="CHARTER_REMOTE_SLOT=ci $PWD/scripts/remote-ci.sh" CHARTER_CI_SUITE=remote-ci \
+  scripts/chart-ci.sh --repo arkiv::zBZ3MRTENmgPBebpq97ZPTbxeFZNaS8VX6Es25hpdJsSJ
+```
+
+A failed copy or a lost ssh connection exits 255, which the runner treats like a killed suite: it posts nothing and retries the head next round.
+
 ## Cost per patch
 
 These are estimates from the live spend records in `docs/live/`, to be confirmed by the first live patch.
