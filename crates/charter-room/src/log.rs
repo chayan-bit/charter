@@ -86,7 +86,7 @@ impl HostLog {
     ) -> Result<Self, RoomError> {
         let file = match OpenOptions::new()
             .read(true)
-            .append(true)
+            .write(true)
             .create_new(true)
             .open(path)
         {
@@ -131,7 +131,7 @@ impl HostLog {
     pub fn open(path: &Path, key: SecretKey) -> Result<Self, RoomError> {
         let mut file = OpenOptions::new()
             .read(true)
-            .append(true)
+            .write(true)
             .open(path)
             .map_err(io)?;
         lock(&file)?;
@@ -168,7 +168,7 @@ impl HostLog {
     }
 
     /// Reads the complete records through the locked handle (Windows locks are mandatory,
-    /// so a second handle could not read). Appends ignore the cursor, so seeking is safe.
+    /// so a second handle could not read). `append` seeks to the end itself, so moving the cursor is safe.
     fn reread(&self) -> Result<Vec<Vec<u8>>, RoomError> {
         let mut f = &self.file;
         f.seek(SeekFrom::Start(0)).map_err(io)?;
@@ -188,6 +188,9 @@ impl HostLog {
         rec.extend_from_slice(&len.to_be_bytes());
         rec.extend_from_slice(&bytes);
         // One write, then fsync: an entry is either durable or a cut-off tail `open` drops.
+        // Not opened in append mode: on Windows that drops plain write access, which `set_len`
+        // needs to repair a cut-off tail. The lock makes this the only writer, so seek, then write.
+        self.file.seek(SeekFrom::End(0)).map_err(io)?;
         self.file.write_all(&rec).map_err(io)?;
         self.file.sync_data().map_err(io)?;
         self.size += rec.len() as u64;
