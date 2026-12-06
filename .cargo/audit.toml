@@ -20,4 +20,17 @@ ignore = [
   # Charter binary links SQLite. rusqlite 0.40 and refinery pin 0.38, so it cannot be bumped alone.
   # shortcut: remove this entry once openmls_sqlite_storage moves to rusqlite on libsqlite3-sys >=0.39.
   "RUSTSEC-2026-0459",
+  # curve25519-dalek 4.1.3 AVX-512 scalar multiplication bug (patched in >=5.1.0; no 4.x fix).
+  # Reached only through x25519-dalek 2 -> age -> tlock_age (charter-timelock). The advisory says
+  # x-only multiplication, all x25519-dalek uses, is unaffected, and 4.x reaches the AVX-512 backend
+  # only on nightly; Charter builds on stable (rust-toolchain.toml). The 5.x copy under the composite
+  # Ed25519 signatures is on 5.1.0.
+  # shortcut: remove this entry once age moves to x25519-dalek on curve25519-dalek >=5.1.
+  "RUSTSEC-2026-0620",
+  # libcrux-ecdsa 0.0.9 timing side channel in P-256 scalar validation (patched in >=0.0.10).
+  # Pulled by openmls_libcrux_crypto at the P0-gated openmls rev (docs/p0/openmls-xwing.md) for
+  # P-256 ECDSA ciphersuites. Charter's only suite is MLS_128_MLKEM768X25519_CHACHA20POLY1305_SHA384_MLDSA44
+  # (charter-private mls.rs SUITE), which signs with ML-DSA-44, so no P-256 key or nonce exists.
+  # shortcut: remove this entry when the openmls rev pin moves to a libcrux on libcrux-ecdsa >=0.0.10.
+  "RUSTSEC-2026-0625",
 ]
