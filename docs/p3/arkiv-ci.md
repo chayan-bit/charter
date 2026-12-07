@@ -56,11 +56,11 @@ scripts/chart-ci.sh --repo arkiv::zBZ3MRTENmgPBebpq97ZPTbxeFZNaS8VX6Es25hpdJsSJ 
 scripts/chart-ci.sh --repo arkiv::zBZ3MRTENmgPBebpq97ZPTbxeFZNaS8VX6Es25hpdJsSJ --once   # one pass
 ```
 
-Each round lists the ops and fetches the canonical `main`.
+Each round lists the ops and fetches the canonical `main`; if that fetch fails the round stops there, since without `main` no merged head could be skipped.
 It skips patch heads already in `main` (for example patches merged before the gate was pinned) and heads this runner already attested.
 For every other patch head it fetches the author's branches from `<url>/<author nid>`, checks the head out in a clean detached worktree and runs the suite there.
 The default suite is the cargo part of `.github/workflows/ci.yml`: `cargo fmt --all --check`, `cargo clippy --workspace --all-targets --all-features -- -D warnings` and `cargo test --workspace --all-features`, wrapped in `mac-heavy` when it is on `PATH`.
-`CHARTER_CI_CMD` replaces the suite (run with `sh -c`), `CHARTER_CI_SUITE` names it in the payload (default: the command), `CHARTER_CI_DIR` moves the cache (default `~/.cache/charter-ci`, or `~/.cache/arkiv-ci` if only that one exists), and `CHARTER_CI_INTERVAL` sets the seconds between rounds (default 60).
+`CHARTER_CI_CMD` replaces the suite (run with `sh -c`), `CHARTER_CI_SUITE` names it in the payload (default: the command), `CHARTER_CI_DIR` moves the cache (default `~/.cache/charter-ci`, or `~/.cache/arkiv-ci` if only that one exists), and `CHARTER_CI_INTERVAL` sets the seconds between rounds (default 60), which double after each incomplete round, up to 30 minutes, so a rate-limited RPC or a down suite host is not hammered.
 The pre-rename `ARKIV_CI_*` names still work as fallbacks.
 Logs stay in the cache under `logs/<head>.log`; the payload carries their SHA-256.
 The script posts `pass` only when the suite exits 0 and `fail` for exit codes 1 to 128.

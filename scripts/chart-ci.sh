@@ -9,7 +9,8 @@
 #      CHARTER_CI_SUITE  suite name in the payload (default: the command)
 #      CHARTER_CI_DIR    cache: git repo, logs, cargo target (default: ~/.cache/charter-ci,
 #                        or ~/.cache/arkiv-ci if only that pre-rename cache exists)
-#      CHARTER_CI_INTERVAL  seconds between rounds without --once (default: 60)
+#      CHARTER_CI_INTERVAL  seconds between rounds without --once (default: 60; doubles after
+#                           an incomplete round, up to 1800)
 set -euo pipefail
 # The cache holds clones of possibly private repos and their test logs: owner only.
 umask 077
@@ -55,7 +56,7 @@ attest_obj="" main=""
 run_one() {
   local author=$2 head=$3 log rc start status payload
   # Merged heads arrive with main, so they are skipped without fetching their branch.
-  if [ -n "$main" ] && git -C "$repo" merge-base --is-ancestor "$head" "$main" 2>/dev/null; then
+  if git -C "$repo" merge-base --is-ancestor "$head" "$main" 2>/dev/null; then
     echo "chart-ci: skip $head, already in main"
     return 0
   fi
@@ -89,7 +90,8 @@ run_one() {
 round() {
   local done_heads p author head failed=0
   ops=$(ops_json "$url") || return 1
-  main=$(cd "$repo" && git fetch -q "$url" main && git rev-parse FETCH_HEAD) || main=""
+  # Without main nothing could be skipped, so every merged head would be fetched and rerun.
+  main=$(cd "$repo" && git fetch -q "$url" main && git rev-parse FETCH_HEAD) || return 1
   done_heads=$(jq -r --arg me "$me" '.[] | select(.type == "xyz.arkiv.attest"
     and .action == "ci" and .author == $me) | .payload.head' <<<"$ops") || return 1
   while read -r -u 3 p author head; do
@@ -103,7 +105,15 @@ if [ -n "$once" ]; then
   round
   exit
 fi
+interval=${CHARTER_CI_INTERVAL:-${ARKIV_CI_INTERVAL:-60}}
+wait_s=$interval
 while :; do
-  round || echo "chart-ci: round incomplete, retrying next round" >&2
-  sleep "${CHARTER_CI_INTERVAL:-${ARKIV_CI_INTERVAL:-60}}"
+  if round; then
+    wait_s=$interval
+  else
+    # Back off while the RPC rate-limits or the suite host is down, up to 30 minutes.
+    wait_s=$((wait_s * 2 > 1800 ? 1800 : wait_s * 2))
+    echo "chart-ci: round incomplete, retrying in ${wait_s}s" >&2
+  fi
+  sleep "$wait_s"
 done
