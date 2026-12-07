@@ -71,7 +71,7 @@ fn denied(why: &str) -> RoomError {
 }
 
 /// `uri` is `scope` or lies under it on a path boundary.
-fn covers(scope: &str, uri: &str) -> bool {
+pub(crate) fn covers(scope: &str, uri: &str) -> bool {
     let scope = scope.trim_end_matches('/');
     uri == scope
         || uri

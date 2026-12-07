@@ -62,6 +62,26 @@ fn records(bytes: &[u8]) -> Result<(Vec<Vec<u8>>, usize), RoomError> {
     Ok((out, at))
 }
 
+/// Frames encoded entries as `u32be len || entry` records: the export file and wire format.
+pub fn frame<B: AsRef<[u8]>>(recs: &[B]) -> Vec<u8> {
+    let mut out = Vec::new();
+    for r in recs {
+        // Entries are at most MAX_RECORD bytes (checked on append), so the length fits.
+        out.extend_from_slice(&(r.as_ref().len() as u32).to_be_bytes());
+        out.extend_from_slice(r.as_ref());
+    }
+    out
+}
+
+/// Splits framed records, refusing a cut-off last record. Never opens SQLite.
+pub fn unframe(bytes: &[u8]) -> Result<Vec<Vec<u8>>, RoomError> {
+    let (recs, complete) = records(bytes)?;
+    if complete != bytes.len() {
+        return Err(RoomError::Decode("last record is cut off".into()));
+    }
+    Ok(recs)
+}
+
 /// Reads an export file, e.g. one a peer was sent. Never opens SQLite.
 pub fn read_entries(path: &Path) -> Result<Vec<Vec<u8>>, RoomError> {
     let mut bytes = Vec::new();
@@ -69,11 +89,14 @@ pub fn read_entries(path: &Path) -> Result<Vec<Vec<u8>>, RoomError> {
         .map_err(io)?
         .read_to_end(&mut bytes)
         .map_err(io)?;
-    let (recs, complete) = records(&bytes)?;
-    if complete != bytes.len() {
-        return Err(RoomError::Decode("last record is cut off".into()));
-    }
-    Ok(recs)
+    unframe(&bytes)
+}
+
+/// Writes framed entries to `path` and fsyncs it.
+pub fn write_export<B: AsRef<[u8]>>(path: &Path, recs: &[B]) -> Result<(), RoomError> {
+    let mut f = File::create(path).map_err(io)?;
+    f.write_all(&frame(recs)).map_err(io)?;
+    f.sync_all().map_err(io)
 }
 
 /// Verifies an export file offline and returns what it says.
@@ -197,15 +220,7 @@ impl HostLog {
 
     /// Writes the whole log as an export file (`u32be len || entry` records) for a peer.
     pub fn export(&self, path: &Path) -> Result<(), RoomError> {
-        let mut out = Vec::new();
-        for rec in self.entries(0)? {
-            // Entries were size-checked on append, so the length fits.
-            out.extend_from_slice(&(rec.len() as u32).to_be_bytes());
-            out.extend_from_slice(&rec);
-        }
-        let mut f = File::create(path).map_err(io)?;
-        f.write_all(&out).map_err(io)?;
-        f.sync_all().map_err(io)
+        write_export(path, &self.entries(0)?)
     }
 
     fn append(&self, e: &Entry) -> Result<(), RoomError> {

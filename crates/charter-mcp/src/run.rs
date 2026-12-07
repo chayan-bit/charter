@@ -99,7 +99,36 @@ impl Runner {
         c
     }
 
+    /// Refuses every tool once this identity's agent has read Unknown-tier room input:
+    /// `chart-room mcp` leaves a marker in `$CHARTER_HOME/rooms/taint/` (docs/p7/room.md), and
+    /// a tainted agent must not push, post or sign. Fails closed if the directory is unreadable.
+    fn untainted(&self) -> Result<(), Value> {
+        let home = self
+            .env
+            .iter()
+            .find(|(k, _)| k == "CHARTER_HOME")
+            .map(|(_, v)| PathBuf::from(v))
+            .or_else(|| std::env::var_os("CHARTER_HOME").map(PathBuf::from))
+            .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".charter")));
+        let Some(dir) = home.map(|h| h.join("rooms").join("taint")) else {
+            return Ok(());
+        };
+        let tainted = match std::fs::read_dir(&dir) {
+            Ok(mut it) => it.next().is_some(),
+            Err(e) => e.kind() != std::io::ErrorKind::NotFound,
+        };
+        match tainted {
+            false => Ok(()),
+            true => Err(json!({
+                "code": "tainted",
+                "message": format!("this agent read Unknown-tier room input ({}); Charter tools stay locked until a person runs `chart-room untaint`", dir.display()),
+                "exit": null,
+            })),
+        }
+    }
+
     async fn output(&self, mut c: tokio::process::Command) -> Result<String, Value> {
+        self.untainted()?;
         finish(c.output().await.map_err(spawn_failure)?)
     }
 
@@ -114,6 +143,7 @@ impl Runner {
     /// as arguments, since a Windows command line holds about 32K characters.
     pub async fn arkiv_input(&self, args: &[String], input: &[u8]) -> Result<String, Value> {
         use tokio::io::AsyncWriteExt;
+        self.untainted()?;
         let mut c = self.command(&self.bin, None);
         c.args(args).stdin(std::process::Stdio::piped());
         c.stdout(std::process::Stdio::piped());

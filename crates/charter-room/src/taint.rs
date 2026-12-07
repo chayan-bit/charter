@@ -3,11 +3,39 @@
 //! call; no prompt wording or model obedience is involved.
 
 use crate::{RoomError, TrustTier};
+use std::path::{Path, PathBuf};
 
 /// Tools a tainted session may still call. An allowlist, so a tool added later is denied to
 /// tainted sessions until someone decides otherwise. Posting is not on it: a tainted agent's
 /// post would carry injected text into the room under a trusted key.
 pub const TAINTED_ALLOW: &[&str] = &["room_read", "ctx_compile"];
+
+/// Built-in agent tools that only read, which `chart-room guard` still lets a tainted agent
+/// call. Anything that writes files, runs commands or reaches the network is not here.
+pub const GUARD_ALLOW: &[&str] = &["Read", "Glob", "Grep", "LS", "TodoWrite"];
+
+/// Where an identity's room taints are recorded, one file per room (`chart-room mcp`).
+pub fn taint_dir(home: &Path) -> PathBuf {
+    home.join("rooms").join("taint")
+}
+
+/// Whether any room has tainted this identity's agent. Fails closed: a directory that
+/// exists but cannot be read counts as tainted.
+pub fn is_tainted(home: &Path) -> bool {
+    match std::fs::read_dir(taint_dir(home)) {
+        Ok(mut it) => it.next().is_some(),
+        Err(e) => e.kind() != std::io::ErrorKind::NotFound,
+    }
+}
+
+/// The agent-side check behind `chart-room guard`: a tainted agent keeps read-only built-ins
+/// and the `TAINTED_ALLOW` tools of any MCP server (`mcp__<server>__room_read`).
+pub fn guard_allows(tool: &str) -> bool {
+    GUARD_ALLOW.contains(&tool)
+        || tool
+            .rsplit_once("__")
+            .is_some_and(|(server, t)| server.starts_with("mcp__") && TAINTED_ALLOW.contains(&t))
+}
 
 #[derive(Clone, Debug, Default)]
 pub struct Session {
@@ -62,5 +90,30 @@ mod tests {
             assert!(s.check(t).is_err(), "{t}");
         }
         assert!(s.check("room_read").is_ok());
+    }
+
+    #[test]
+    fn guard_keeps_only_read_only_tools() {
+        for t in [
+            "Read",
+            "Grep",
+            "mcp__chart-room__room_read",
+            "mcp__x__ctx_compile",
+        ] {
+            assert!(guard_allows(t), "{t}");
+        }
+        for t in [
+            "Bash",
+            "Write",
+            "Edit",
+            "WebFetch",
+            "WebSearch",
+            "mcp__chart-room__room_post",
+            "mcp__charter__git_push",
+            "room_read",
+            "mcp__room_read",
+        ] {
+            assert!(!guard_allows(t), "{t}");
+        }
     }
 }

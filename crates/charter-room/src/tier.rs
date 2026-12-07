@@ -16,6 +16,15 @@ pub enum TrustTier {
 }
 
 impl TrustTier {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            TrustTier::Unknown => "unknown",
+            TrustTier::Member => "member",
+            TrustTier::GrantedAgent => "agent",
+            TrustTier::Maintainer => "maintainer",
+        }
+    }
+
     pub(crate) fn code(self) -> u8 {
         match self {
             TrustTier::Unknown => 0,

@@ -1,6 +1,6 @@
 [package]
 name = "charter-room"
-description = "Live room: one host keeps a signed, hash-chained log that any peer verifies offline"
+description = "Live room: one host keeps a signed, hash-chained log that any peer verifies offline; chart-room serves it over HTTP, MCP and a T3 bridge"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -15,16 +15,22 @@ workspace = true
 charter-crypto = { path = "../charter-crypto" }
 # Already in the tree through other workspace dependencies.
 async-trait = "0.1"
+axum = { version = "0.8", default-features = false, features = ["http1", "tokio"] }
 bs58 = "0.5"
+clap = { version = "4", features = ["derive"] }
 minicbor = { version = "2", features = ["alloc", "derive"] }
 # Same rusqlite as openmls_sqlite_storage, so one libsqlite3-sys (links = "sqlite3"). Its bundled
 # SQLite 3.53.2 has CVE-2026-119375; src/log.rs never opens a database it did not create or one
 # in WAL mode. shortcut: move to rusqlite >=0.41 when openmls_sqlite_storage does.
 rusqlite = { version = "0.40", features = ["bundled"] }
+# Same features as charter-cli and charter-mcp, so no new crates.
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
+rmcp = { version = "3.9", default-features = false, features = ["server", "macros", "transport-io"] }
 serde = { version = "1", features = ["derive"] }
+serde_json = "1"
 thiserror = "2"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "sync", "time", "process", "io-util", "io-std"] }
 toml = "1"
 
 [dev-dependencies]
 tempfile = "3"
-tokio = { version = "1", features = ["macros", "rt"] }

@@ -40,8 +40,13 @@ impl RoomState {
         Ok(state)
     }
 
+    /// The host made the room and orders its log, so it is a maintainer even if unlisted.
     pub fn tier(&self, nid: &Hash32) -> TrustTier {
-        self.members.get(nid).copied().unwrap_or(TrustTier::Unknown)
+        match self.members.get(nid) {
+            Some(t) => *t,
+            None if *nid == self.host => TrustTier::Maintainer,
+            None => TrustTier::Unknown,
+        }
     }
 
     pub(crate) fn knows_key(&self, nid: &Hash32) -> bool {

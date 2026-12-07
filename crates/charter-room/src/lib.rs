@@ -5,26 +5,36 @@
 //! peer holding a copy can verify the whole chain offline. Signatures are Charter's composite
 //! ML-DSA-65 + Ed25519 in every backend; identities are nids, as in Charter.
 
+mod auth;
+pub mod bridge;
+pub mod client;
 mod entry;
 mod error;
+pub mod host;
 mod lease;
 mod log;
+pub mod mcp;
 mod p2p;
+mod replica;
 mod resource;
 mod sandbox;
 mod state;
 mod taint;
 mod tier;
+pub mod view;
 mod z;
+
+pub use auth::{MAX_TOKEN_SECS, ReadToken};
+pub use replica::Replica;
 
 pub use entry::{CREATE, Create, Entry, MAX_BODY, Member, Message, Submission};
 pub use error::{AuthError, RoomError};
 pub use lease::{Grant, Lease, Request};
-pub use log::{HostLog, read_entries, verify_file};
+pub use log::{HostLog, frame, read_entries, unframe, verify_file, write_export};
 pub use p2p::P2pIdentity;
 pub use resource::{Exports, MAX_FILE, PeerUri};
 pub use sandbox::Sandbox;
 pub use state::RoomState;
-pub use taint::{Session, TAINTED_ALLOW};
+pub use taint::{GUARD_ALLOW, Session, TAINTED_ALLOW, guard_allows, is_tainted, taint_dir};
 pub use tier::{IdentityProvider, TrustTier, VerifiedEnvelope};
 pub use z::{parse_z, z};

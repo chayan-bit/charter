@@ -2035,11 +2035,16 @@ name = "charter-room"
 version = "0.7.4"
 dependencies = [
  "async-trait",
+ "axum",
  "bs58",
  "charter-crypto",
+ "clap",
  "minicbor",
+ "reqwest",
+ "rmcp",
  "rusqlite",
  "serde",
+ "serde_json",
  "tempfile",
  "thiserror 2.0.21",
  "tokio",

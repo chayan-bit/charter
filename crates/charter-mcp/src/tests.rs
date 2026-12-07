@@ -382,3 +382,38 @@ async fn agent_arguments_cannot_inject_options_or_leave_the_work_area() {
         assert_eq!(branch_name(good).ok(), Some(good));
     }
 }
+
+/// A chart-room taint marker for this identity locks every Charter tool, writes included.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_room_taint_locks_every_tool() {
+    let tmp = tempfile::tempdir().expect("tmp");
+    let s = server(tmp.path());
+    let url = repo(&s, tmp.path()).await;
+    let taint = tmp.path().join("home/.charter/rooms/taint");
+    std::fs::create_dir_all(&taint).expect("mkdir");
+    std::fs::write(taint.join("zroom"), "tainted\n").expect("marker");
+    let push = s
+        .git_push(Parameters(PushArgs {
+            repo: url.clone(),
+            dir: tmp.path().join("work"),
+            branch: "agent/x".into(),
+            message: Some("x".into()),
+        }))
+        .await;
+    let e: Value = serde_json::from_str(&push.expect_err("locked")).expect("json");
+    assert_eq!(e["code"], "tainted", "{e}");
+    let post = s
+        .op_post(Parameters(PostArgs {
+            repo: url.clone(),
+            type_name: "xyz.arkiv.comment".into(),
+            action: "create".into(),
+            object: None,
+            parents: vec![],
+            payload: json!({"body": "leak"}),
+        }))
+        .await;
+    let e: Value = serde_json::from_str(&post.expect_err("locked")).expect("json");
+    assert_eq!(e["code"], "tainted", "{e}");
+    std::fs::remove_file(taint.join("zroom")).expect("untaint");
+    assert!(s.op_list(list(&url, None, None)).await.is_ok());
+}
