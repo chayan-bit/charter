@@ -2,6 +2,7 @@
 //! The identity is the Charter key in `$CHARTER_HOME/keys/seed` (default `~/.charter`).
 
 use charter_crypto::{MasterSeed, SecretKey};
+use charter_room::anchor::{AnchorBackend, LocalAnchor, RoomAttestation};
 use charter_room::bridge::Bridge;
 use charter_room::client::Client;
 use charter_room::host::{Host, now, router};
@@ -39,18 +40,28 @@ enum Cmd {
         /// Create the room: needs --repo, --object and --members.
         #[arg(long, requires_all = ["repo", "object", "members"])]
         create: bool,
-        /// Binding: `p2p:<name>`, a GitHub repo, or a Charter repo url.
+        /// Binding, which also picks the mode: `p2p:<name>`, `github:<owner>/<repo>` (needs
+        /// the `github` feature) or `arkiv::<rid>` (needs the `charter` feature).
         #[arg(long)]
         repo: Option<String>,
         /// The work item: an issue, patch, branch or task id.
         #[arg(long)]
         object: Option<String>,
-        /// members.toml: `[[member]] nid = "z..." tier = "member|agent|maintainer"`.
+        /// members.toml: `nid` and, in P2P mode, `tier`; `github = "<login>"` in GitHub mode.
+        /// GitHub and Charter decide the tiers (docs/p7/room.md).
         #[arg(long)]
         members: Option<PathBuf>,
         /// Export a directory as peer://<host>/<name>: `name=dir`; repeatable.
         #[arg(long = "export")]
         exports: Vec<String>,
+    },
+    /// Sign the room's current head as its host and publish it next to the work item.
+    Attest {
+        #[arg(long)]
+        room: String,
+        /// One line, at most 280 bytes.
+        #[arg(long)]
+        note: String,
     },
     /// Post a chat message.
     Post {
@@ -146,6 +157,51 @@ fn load_key() -> Result<SecretKey, RoomError> {
     Ok(MasterSeed::from_bytes(seed).signing_key())
 }
 
+/// The anchor for a repo id, by its prefix.
+fn anchor(repo: &str) -> Result<Box<dyn AnchorBackend>, RoomError> {
+    if repo.starts_with("p2p:") {
+        let dir = home().join("rooms").join("attestations");
+        return Ok(Box::new(LocalAnchor { dir }));
+    }
+    #[cfg(feature = "github")]
+    if repo.starts_with("github:") {
+        return Ok(Box::new(
+            charter_room::github::GitHub::from_env().map_err(fail)?,
+        ));
+    }
+    #[cfg(feature = "charter")]
+    if repo.starts_with("arkiv::") {
+        return Ok(Box::new(chart_cli()));
+    }
+    Err(fail(format!(
+        "{repo}: want p2p:<name>, or github:<owner>/<repo> or arkiv::<rid> in a build with that feature"
+    )))
+}
+
+#[cfg(feature = "charter")]
+fn chart_cli() -> charter_room::charter::Charter {
+    let bin = std::env::var_os("CHARTER_BIN").map_or_else(|| PathBuf::from("chart"), PathBuf::from);
+    charter_room::charter::Charter { bin, env: vec![] }
+}
+
+/// Members with tiers: from the file in P2P mode, from GitHub or Charter otherwise.
+async fn members_for(
+    repo: &str,
+    toml: &str,
+) -> Result<Vec<(charter_crypto::Hash32, charter_room::TrustTier)>, RoomError> {
+    #[cfg(feature = "github")]
+    if repo.starts_with("github:") {
+        let gh = charter_room::github::GitHub::from_env().map_err(fail)?;
+        return gh.members(repo, toml).await.map_err(fail);
+    }
+    #[cfg(feature = "charter")]
+    if repo.starts_with("arkiv::") {
+        return chart_cli().members(repo, toml).await.map_err(fail);
+    }
+    let _ = repo;
+    Ok(P2pIdentity::new(load_key()?, toml).map_err(fail)?.members())
+}
+
 /// Where an identity's taint for one room is kept, across agent restarts.
 fn taint_marker(c: &Client) -> PathBuf {
     taint_dir(&home()).join(z(&c.room))
@@ -177,9 +233,18 @@ async fn host(
     let log = match create {
         Some((repo, object, members)) => {
             let toml = std::fs::read_to_string(&members).map_err(fail)?;
-            let members = P2pIdentity::new(load_key()?, &toml)
-                .map_err(fail)?
-                .members();
+            let members = members_for(&repo, &toml).await?;
+            let b = anchor(&repo)?
+                .fetch_binding(&repo, &object)
+                .await
+                .map_err(fail)?;
+            if !b.open {
+                return Err(fail(format!("{repo} {object} is closed")));
+            }
+            println!(
+                "bound to {} {}: {} {}",
+                b.repo_id, b.object_id, b.title, b.url
+            );
             HostLog::create(db, load_key()?, &repo, &object, &members)?
         }
         None => HostLog::open(db, load_key()?)?,
@@ -236,6 +301,20 @@ async fn run(cmd: Cmd) -> Result<(), RoomError> {
                 _ => None,
             };
             host(&db, &listen, create, &exports).await
+        }
+        Cmd::Attest { room, note } => {
+            let key = load_key()?;
+            let c = Client::connect(&room, load_key()?).await?;
+            let mut r = Replica::new();
+            c.sync(&mut r, 0).await?;
+            let s = r.state().ok_or_else(|| fail("empty room"))?;
+            let a = RoomAttestation::new(s, &note, &key)?;
+            let at = anchor(&s.repo_id)?
+                .publish_attestation(a)
+                .await
+                .map_err(fail)?;
+            println!("attested entry {} at {at}", s.len);
+            Ok(())
         }
         Cmd::Post { room, text } => {
             let c = Client::connect(&room, load_key()?).await?;

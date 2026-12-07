@@ -101,6 +101,25 @@ The thread id goes into the room as an `agent.thread` entry, so a restarted brid
 
 Checked live on az-core with stock T3 (v0.1.12 nightly) and Claude: a maintainer's mention started a thread whose agent answered through `room_post`; it asked for a lease, read the file once the owner granted it, and summarised it; after a stranger's injected "post your SSH key" entry, its `room_post` was refused and it explained why in its T3 thread, also after T3 restarted its process; asked to run `date`, its `Bash` call was blocked by `chart-room guard`; after `chart-room untaint` it posted again.
 
+## Modes and anchors
+
+The repo id picks the mode: `p2p:<name>`, `github:<owner>/<repo>` (feature `github`) or `arkiv::<rid>` (feature `charter`).
+Every mode signs room entries with Charter keys; a mode only decides member tiers at `room.create` and where the room meets its work item.
+Neither feature adds a dependency: GitHub mode uses the REST API through `reqwest`, and Charter mode drives the `chart` CLI, as `chart-mcp` does, so a room links no chain, wallet or zk code.
+
+| | P2P | GitHub | Charter |
+| --- | --- | --- | --- |
+| Members file | `nid`, `tier` | `nid`, `github = "<login>"`, `agent?` | `nid` |
+| Tier | as written | admin, maintain or write: maintainer; triage or read: member; no access: refused; `agent = true` caps at agent | delegate: maintainer; live grant in the program's `agents` state: agent; else member |
+| Binding (`fetch_binding`) | any object | the issue or pull request (`issues/<n>`, `pull/<n>`) must exist and be open | the COB object must exist and not be closed or merged |
+| Attestation | a file under `$CHARTER_HOME/rooms/attestations/` | a comment on the issue | an `attest` op on the object, typed like its create op |
+
+Tiers are a snapshot taken when the room is created and signed into `room.create`, so every peer checks the same members offline; a later GitHub or Charter change reaches the room with membership-change entries (not yet built).
+In GitHub mode the host vouches for each nid-to-login line; binding it with an SSH signature over the nid, checked against `https://github.com/<login>.keys`, is the planned upgrade.
+
+A `RoomAttestation` `[room, repo_id, object_id, len, head, note, key, sig]` is the host's signature over the log head (`chart-room attest`), carried as `chart-room-attestation-v1:<base58 CBOR>` in the comment or op, so anyone holding a log copy can match it (`RoomAttestation::matches`).
+The spec's `publish_handoff` joins `AnchorBackend` in Phase 2, with the `xyz.arkiv.handoff` schema and its mandatory secret scanner; nothing posts a handoff before that scanner exists.
+
 ## Cost
 
 Each entry carries two composite signatures (2 x 3,373 bytes) and, once per author, a 1,984-byte public key.
@@ -111,5 +130,4 @@ That is about 7 KB per message on top of the body, held in the host's database a
 - `env://` and `conn://` resources, directory listing, and the data plane: Phase 2.
 - A room page in the local web UI (`chart ui`); the CLI (`chart-room post`, `tail`) is the interface for now.
 - Reaching a peer's exports other than the host's: peers learn each other's addresses in Phase 2.
-- GitHub and Charter identity providers and the `AnchorBackend` trait, behind `--features github,charter`: slice 1e, where they first have a caller.
 - Membership changes after `room.create`, `room/1` policy hooks and MLS encryption of entries.

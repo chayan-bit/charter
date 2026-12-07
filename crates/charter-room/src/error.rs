@@ -23,3 +23,15 @@ pub enum AuthError {
     #[error("members file: {0}")]
     Members(String),
 }
+
+#[derive(Debug, thiserror::Error)]
+pub enum AnchorError {
+    #[error(transparent)]
+    Room(#[from] RoomError),
+    #[error("not found: {0}")]
+    NotFound(String),
+    #[error("{0} is not a repo id this backend serves")]
+    WrongRepo(String),
+    #[error("backend: {0}")]
+    Backend(String),
+}

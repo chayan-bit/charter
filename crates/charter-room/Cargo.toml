@@ -10,6 +10,12 @@ repository.workspace = true
 [lints]
 workspace = true
 
+# Backends beside pure P2P. Neither adds a dependency: GitHub uses reqwest (already here),
+# Charter drives the `chart` CLI, as chart-mcp does.
+[features]
+github = []
+charter = []
+
 # No Arkiv, wallet or GitHub dependency: rooms must work in pure P2P mode (docs/p7/room.md).
 [dependencies]
 charter-crypto = { path = "../charter-crypto" }

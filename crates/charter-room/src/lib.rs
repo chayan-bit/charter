@@ -5,11 +5,16 @@
 //! peer holding a copy can verify the whole chain offline. Signatures are Charter's composite
 //! ML-DSA-65 + Ed25519 in every backend; identities are nids, as in Charter.
 
+pub mod anchor;
 mod auth;
 pub mod bridge;
+#[cfg(feature = "charter")]
+pub mod charter;
 pub mod client;
 mod entry;
 mod error;
+#[cfg(feature = "github")]
+pub mod github;
 pub mod host;
 mod lease;
 mod log;
@@ -28,7 +33,7 @@ pub use auth::{MAX_TOKEN_SECS, ReadToken};
 pub use replica::Replica;
 
 pub use entry::{CREATE, Create, Entry, MAX_BODY, Member, Message, Submission};
-pub use error::{AuthError, RoomError};
+pub use error::{AnchorError, AuthError, RoomError};
 pub use lease::{Grant, Lease, Request};
 pub use log::{HostLog, frame, read_entries, unframe, verify_file, write_export};
 pub use p2p::P2pIdentity;
