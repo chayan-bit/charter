@@ -2039,6 +2039,7 @@ dependencies = [
  "bs58",
  "charter-crypto",
  "clap",
+ "getrandom 0.4.3",
  "minicbor",
  "reqwest",
  "rmcp",

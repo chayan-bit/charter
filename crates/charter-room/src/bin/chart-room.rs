@@ -69,6 +69,14 @@ enum Cmd {
         room: String,
         text: String,
     },
+    /// Open a local page to read the room and post in it as this machine's key.
+    Ui {
+        #[arg(long)]
+        room: String,
+        /// Local address for the page; only 127.0.0.1 or localhost can reach it.
+        #[arg(long, default_value = "127.0.0.1:7448")]
+        listen: String,
+    },
     /// Print the room, verified; with --follow keep printing new entries.
     Tail {
         #[arg(long)]
@@ -321,6 +329,17 @@ async fn run(cmd: Cmd) -> Result<(), RoomError> {
             let e = c.post(&mut Replica::new(), CHAT, text.as_bytes()).await?;
             println!("seq {}", e.seq);
             Ok(())
+        }
+        Cmd::Ui { room, listen } => {
+            let c = Client::connect(&room, load_key()?).await?;
+            let l = tokio::net::TcpListener::bind(&listen).await.map_err(fail)?;
+            let port = l.local_addr().map_err(fail)?.port();
+            let ui = charter_room::ui::Ui::new(c, port)?;
+            println!("{}", ui.url());
+            tokio::spawn(ui.clone().follow());
+            axum::serve(l, charter_room::ui::router(ui))
+                .await
+                .map_err(fail)
         }
         Cmd::Tail { room, follow } => {
             let c = Client::connect(&room, load_key()?).await?;

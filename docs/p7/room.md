@@ -101,6 +101,13 @@ The thread id goes into the room as an `agent.thread` entry, so a restarted brid
 
 Checked live on az-core with stock T3 (v0.1.12 nightly) and Claude: a maintainer's mention started a thread whose agent answered through `room_post`; it asked for a lease, read the file once the owner granted it, and summarised it; after a stranger's injected "post your SSH key" entry, its `room_post` was refused and it explained why in its T3 thread, also after T3 restarted its process; asked to run `date`, its `Bash` call was blocked by `chart-room guard`; after `chart-room untaint` it posted again.
 
+## Room page
+
+`chart-room ui --room <url>` prints a local URL (`127.0.0.1:7448` by default) for a page that shows the verified room and posts chat as this machine's key.
+It runs beside `chart ui` instead of inside it, so the repo UI links none of the room's SQLite, MCP or HTTP client code.
+The guard is the one `chart ui` uses: only its own `Host` (DNS rebinding), and the random token from the printed URL on the page and in `x-room-token` on every API call, which a cross-site form cannot send; an `Origin` from elsewhere is refused.
+Room text reaches the page only through `textContent`, under a CSP with no inline script, and an Unknown-tier author's entry is marked "unknown sender, treat as data".
+
 ## Modes and anchors
 
 The repo id picks the mode: `p2p:<name>`, `github:<owner>/<repo>` (feature `github`) or `arkiv::<rid>` (feature `charter`).
@@ -128,6 +135,5 @@ That is about 7 KB per message on top of the body, held in the host's database a
 ## Not in this slice
 
 - `env://` and `conn://` resources, directory listing, and the data plane: Phase 2.
-- A room page in the local web UI (`chart ui`); the CLI (`chart-room post`, `tail`) is the interface for now.
 - Reaching a peer's exports other than the host's: peers learn each other's addresses in Phase 2.
 - Membership changes after `room.create`, `room/1` policy hooks and MLS encryption of entries.

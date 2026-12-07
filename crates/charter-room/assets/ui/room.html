@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Room</title>
+<link rel="stylesheet" href="/room.css">
+<script src="/room.js" defer></script>
+</head>
+<body>
+<header>
+  <h1 id="title">Room</h1>
+  <p id="meta"></p>
+</header>
+<main>
+  <ol id="log" aria-live="polite"></ol>
+</main>
+<footer>
+  <form id="say">
+    <label for="text" class="sr">Message</label>
+    <textarea id="text" rows="2" maxlength="8192" placeholder="Message the room; @name asks an agent" title="Enter sends; Shift+Enter starts a new line"></textarea>
+    <button type="submit">Send</button>
+  </form>
+  <p id="status" role="status"></p>
+</footer>
+</body>
+</html>

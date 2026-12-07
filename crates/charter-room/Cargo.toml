@@ -24,6 +24,7 @@ async-trait = "0.1"
 axum = { version = "0.8", default-features = false, features = ["http1", "tokio"] }
 bs58 = "0.5"
 clap = { version = "4", features = ["derive"] }
+getrandom = "0.4"
 minicbor = { version = "2", features = ["alloc", "derive"] }
 # Same rusqlite as openmls_sqlite_storage, so one libsqlite3-sys (links = "sqlite3"). Its bundled
 # SQLite 3.53.2 has CVE-2026-119375; src/log.rs never opens a database it did not create or one
