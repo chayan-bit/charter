@@ -254,6 +254,7 @@ mod tests {
                 payload: cbor_from_json(&payload).expect("payload"),
                 ts_ms: 1_700_000_000_000 + u64::from(n),
                 arkiv_order: u64::from(n),
+                block: 0,
                 proofs: vec![],
             })
         };

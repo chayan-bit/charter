@@ -74,7 +74,8 @@ A program without `init` fails to load, and an error in `init` fails the fold.
 
 ### `fn on_op(state, op)` (optional)
 
-`op` is `#{ id, author, type, action, object, parents: [..], payload, order, ts, proofs: [..] }`.
+`op` is `#{ id, author, type, action, object, parents: [..], payload, order, block, ts, proofs: [..] }`.
+`block` is the Arkiv block the op was created in; unlike `order`, a rank that shifts down when earlier entities expire, it never changes, so it is the clock to bound time with (0 for an op not on chain yet, in a local check before posting).
 `proofs` holds the client's verification of the op's proof attachments, in payload order (see "Proofs" below); it is empty for an op without any.
 `payload` is the op's canonical CBOR converted to Rhai values: maps with string keys, integers, strings, booleans, arrays, byte strings as blobs, and null as `()`.
 It returns the new state.
@@ -222,7 +223,7 @@ Every client re-folds the whole history on each fetch; there is no cached state.
 `Program::with_host(Rc<dyn Host>)` gives a `rhai/2` program the git its host functions read.
 `Program::fold(repo: RepoInfo, events)` takes `Event::Op(ProgramOp)` and `Event::Push(RefUpdate)` and returns an `Outcome`.
 `Program::fold_from(repo, seed, events)` starts the accepted heads at `seed` instead of empty; `Outcome::heads` holds the last accepted head per ref.
-`ProgramOp` mirrors the verified COB op: `id`, `author`, `rid`, `object`, `type_name`, `action`, `parents`, `payload` (canonical CBOR), `ts_ms`, `arkiv_order`, plus `proofs` (`Vec<ProofCheck>`, filled by the client before the fold; optional in dry-run JSON, so `program check` can test a policy without receipts).
+`ProgramOp` mirrors the verified COB op: `id`, `author`, `rid`, `object`, `type_name`, `action`, `parents`, `payload` (canonical CBOR), `ts_ms`, `arkiv_order`, `block` (optional in JSON, default 0), plus `proofs` (`Vec<ProofCheck>`, filled by the client before the fold; optional in dry-run JSON, so `program check` can test a policy without receipts).
 
 ## Dry run
 

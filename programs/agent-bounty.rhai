@@ -27,10 +27,13 @@ fn sealed_patch_image() {
 }
 
 // ---- Agent delegation. ----
-// grant  {agent, scopes, max_bounty, until} by a human delegate.
+// grant  {agent, scopes, max_bounty, until?, until_block?} by a human delegate; at least
+//        one bound. until is an Arkiv order, until_block an Arkiv block, which unlike an
+//        order never shifts when earlier entities expire.
 // revoke {agent} by the granter or any human delegate; effective after its order.
-// An agent op is accepted only while order <= until, before any revoke, and when the
-// scope (the type after "xyz.arkiv.") is granted. Rejections land in state.rejected.
+// An agent op is accepted only while order <= until and block <= until_block (each if set),
+// before any revoke, and when the scope (the type after "xyz.arkiv.") is granted.
+// Rejections land in state.rejected.
 
 fn agent_init(repo) {
     let d = #{};
@@ -63,8 +66,12 @@ fn agent_denial(state, op) {
     if "revoked" in g {
         return `grant revoked at order ${g.revoked}`;
     }
-    if op.order > g["until"] {
+    if "until" in g && op.order > g["until"] {
         return `grant expired at order ${g["until"]}`;
+    }
+    // block 0 is an op not on chain yet (a local check); the fold after anchoring decides.
+    if "until_block" in g && op.block > g.until_block {
+        return `grant expired at block ${g.until_block}`;
     }
     let scope = scope_of(op.type);
     if !(scope in g.scopes) {
@@ -73,9 +80,14 @@ fn agent_denial(state, op) {
     ""
 }
 
+fn bound_ok(p, k) {
+    !(k in p) || type_of(p[k]) == "i64"
+}
+
 fn valid_grant(p) {
     type_of(p.agent) == "string" && p.agent.len() == 64 && type_of(p.scopes) == "array"
-        && type_of(p.max_bounty) == "i64" && p.max_bounty >= 0 && type_of(p["until"]) == "i64"
+        && type_of(p.max_bounty) == "i64" && p.max_bounty >= 0
+        && ("until" in p || "until_block" in p) && bound_ok(p, "until") && bound_ok(p, "until_block")
 }
 
 fn agent_admin(state, op) {
@@ -87,8 +99,14 @@ fn agent_admin(state, op) {
         if !valid_grant(p) {
             return reject(state, op, "malformed grant");
         }
-        state.agents[p.agent] = #{ by: op.author, scopes: p.scopes, max_bounty: p.max_bounty,
-            "until": p["until"], granted: op.order };
+        let g = #{ by: op.author, scopes: p.scopes, max_bounty: p.max_bounty, granted: op.order };
+        if "until" in p {
+            g["until"] = p["until"];
+        }
+        if "until_block" in p {
+            g.until_block = p.until_block;
+        }
+        state.agents[p.agent] = g;
         return state;
     }
     if op.action == "revoke" {

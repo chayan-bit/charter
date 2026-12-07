@@ -253,3 +253,32 @@ fn fold_is_deterministic() {
     assert_eq!(a.state_json, b.state_json);
     assert_eq!(a.obligations, b.obligations);
 }
+
+/// A grant bounded by block: ops are judged by `op.block`, which does not shift like an
+/// order. The test helper puts order n at block 100 + 10n.
+#[test]
+fn a_block_bound_grant_expires_by_block_not_order() {
+    let by_block = |until_block: u64| {
+        let payload = json!({"agent": hx(AGENT), "scopes": ["patch", "comment"], "max_bounty": 100,
+            "until_block": until_block});
+        op(1, 0xd1, GRANT, "xyz.arkiv.agent", "grant", payload)
+    };
+    // Order 3 is block 130: inside a bound of 130, past a bound of 129.
+    let o = fold(vec![by_block(130), issue(2, 50), comment(3, AGENT)]);
+    assert!(
+        rejected(&o).as_object().is_some_and(|m| m.is_empty()),
+        "{}",
+        rejected(&o)
+    );
+    let o = fold(vec![by_block(129), issue(2, 50), comment(3, AGENT)]);
+    let r = rejected(&o);
+    assert!(r.to_string().contains("grant expired at block 129"), "{r}");
+    // A grant needs a bound, and a bound must be an integer.
+    let none = json!({"agent": hx(AGENT), "scopes": ["patch"], "max_bounty": 1});
+    let o = fold(vec![op(1, 0xd1, GRANT, "xyz.arkiv.agent", "grant", none)]);
+    assert!(rejected(&o).to_string().contains("malformed grant"));
+    let bad =
+        json!({"agent": hx(AGENT), "scopes": ["patch"], "max_bounty": 1, "until_block": "soon"});
+    let o = fold(vec![op(1, 0xd1, GRANT, "xyz.arkiv.agent", "grant", bad)]);
+    assert!(rejected(&o).to_string().contains("malformed grant"));
+}

@@ -39,6 +39,7 @@ pub(crate) fn op_map(op: &ProgramOp) -> Result<Dynamic, String> {
     m.insert("parents".into(), ids(&op.parents).into());
     m.insert("payload".into(), cbor_to_dynamic(&op.payload)?);
     m.insert("order".into(), int(op.arkiv_order)?);
+    m.insert("block".into(), int(op.block)?);
     m.insert("ts".into(), int(op.ts_ms)?);
     let proofs = op
         .proofs

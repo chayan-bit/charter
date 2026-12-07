@@ -233,6 +233,7 @@ pub fn program_op(o: &VerifiedOp, order: u64) -> ProgramOp {
         payload: o.body.payload.clone(),
         ts_ms: o.body.ts_ms,
         arkiv_order: order,
+        block: o.arkiv_order.block,
         proofs: vec![],
     }
 }

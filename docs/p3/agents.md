@@ -25,12 +25,13 @@ A delegate first creates one grants object (`op post --type xyz.arkiv.agent --ac
 
 | Action | Author | Payload |
 | --- | --- | --- |
-| `grant` | a human delegate | `{agent: <nid hex>, scopes: ["patch", ...], max_bounty: <int>, until: <arkiv order>}` |
+| `grant` | a human delegate | `{agent: <nid hex>, scopes: ["patch", ...], max_bounty: <int>, until?: <arkiv order>, until_block?: <arkiv block>}`, at least one bound |
 | `revoke` | the granter or any human delegate | `{agent: <nid hex>}` |
 
 - `scopes` names op types by the part after `xyz.arkiv.`: `patch`, `comment`, `review`, `attest`, `issue`, and so on.
 - `max_bounty` is in the same smallest units as the bounty (wei for tGLM).
-- `until` is an Arkiv order, the only clock a program has (`op.order`); an agent op with a larger order is rejected.
+- `until` is an Arkiv order (`op.order`) and `until_block` an Arkiv block (`op.block`); an agent op past either bound that is set is rejected.
+- Prefer `until_block`: a block never shifts, while an order is a rank that moves down when earlier entities expire.
   `op.ts` is not used because the agent writes it.
 - A later grant for the same agent replaces the earlier one, including a revoked one.
 - Only a human delegate may grant: a non-delegate's grant would confer nothing a fresh key does not already have, so sub-agent grants are left out.
@@ -40,7 +41,7 @@ A delegate first creates one grants object (`op post --type xyz.arkiv.agent --ac
 
 `programs/agent-bounty.rhai` is `bounty.rhai` plus an "Agent delegation" section.
 
-1. An op whose author holds a grant is checked before any other rule: it is ignored if the grant was revoked, if its order is past `until`, or if its scope is not granted.
+1. An op whose author holds a grant is checked before any other rule: it is ignored if the grant was revoked, if its order is past `until` or its block past `until_block`, or if its scope is not granted.
 2. Every ignored op is recorded in `state.rejected` under its op id with the reason, so `chart program status` shows it.
 3. A revoke takes effect after its own order; agent ops folded before it keep their effect.
 4. An agent is never a delegate: `is_human_delegate` excludes any granted key, even one listed as a delegate, so an agent can neither grant, nor approve, nor record a merge.
@@ -75,7 +76,7 @@ With the real CLI the loop is the same commands in a shell loop: `op list --json
 
 ## Threat model
 
-What a grant authorizes: ops of the granted scopes, until `until` or a revoke, and bounty payouts up to `max_bounty` per patch, only after a human approved the patch and pushed it to `main`.
+What a grant authorizes: ops of the granted scopes, until `until` / `until_block` or a revoke, and bounty payouts up to `max_bounty` per patch, only after a human approved the patch and pushed it to `main`.
 It never authorizes ref updates: only delegates' pushes are fold events, and the agent is not a delegate.
 
 What a stolen agent key can do: post in-scope ops (spam patches, comments) until revoked, and claim the payout of a patch that a human then approved and merged.
@@ -89,6 +90,7 @@ A thief racing the revoke can still land ops ordered before it.
 ## Limits
 
 - `until` is an Arkiv order, and orders are ranks in the client's creation-ordered query; if entities ordered before an agent op expire, later ranks shift down and an op near the bound can flip from expired to valid.
+  `until_block` does not have this problem: grants that use it are judged by the op's creation block.
   Use revoke for a hard stop and keep op lifetimes longer than the grant.
 - An agent key used before its first grant is an ordinary contributor; its earlier patches follow plain bounty rules with no cap.
 - The sealed-patch proof is about the issue's spec and a sealed key, not the pushed git head; binding the proof to the commit needs a guest that hashes the tree.

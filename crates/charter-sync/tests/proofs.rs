@@ -33,6 +33,7 @@ fn op(order: u64, object: u8, ty: &str, action: &str, payload: Value) -> Program
         payload: to_cbor(&payload).expect("payload"),
         ts_ms: 0,
         arkiv_order: order,
+        block: 0,
         proofs: vec![],
     }
 }

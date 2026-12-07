@@ -57,6 +57,10 @@ pub struct RepoInfo {
     pub name: String,
 }
 
+fn is_zero(n: &u64) -> bool {
+    *n == 0
+}
+
 /// A verified COB op, flattened (mirrors `VerifiedOp` + `CobOpBody` from the COB branch).
 /// `Serialize` is the canonical form checkpoints hash (the payload as raw bytes).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -83,6 +87,11 @@ pub struct ProgramOp {
     #[serde(default)]
     pub ts_ms: u64,
     pub arkiv_order: u64,
+    /// Arkiv block the op was created in (`$createdAt`). Unlike `arkiv_order`, a rank that
+    /// shifts down when earlier entities expire, it never changes, so it can bound a grant;
+    /// 0 for an op not on chain yet (a local check before posting).
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub block: u64,
     /// Client-side verification results of the op's proof attachments, in payload order;
     /// scripts see them as `op.proofs` and never see receipt bytes.
     #[serde(default)]
