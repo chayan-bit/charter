@@ -17,6 +17,10 @@ charter-crypto = { path = "../charter-crypto" }
 async-trait = "0.1"
 bs58 = "0.5"
 minicbor = { version = "2", features = ["alloc", "derive"] }
+# Same rusqlite as openmls_sqlite_storage, so one libsqlite3-sys (links = "sqlite3"). Its bundled
+# SQLite 3.53.2 has CVE-2026-119375; src/log.rs never opens a database it did not create or one
+# in WAL mode. shortcut: move to rusqlite >=0.41 when openmls_sqlite_storage does.
+rusqlite = { version = "0.40", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
 thiserror = "2"
 toml = "1"

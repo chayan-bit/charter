@@ -7,9 +7,13 @@ Stock T3 Code reaches a room over MCP; nothing in T3 is forked.
 
 ## Log
 
-Exactly one host keeps a room's log, an append-only file of length-prefixed entries (`u32be len || entry`) in `seq` order.
-The host holds an exclusive OS lock on the file, writes each record in one write and fsyncs it; on reopen it drops a record cut off by a crash mid-append, and refuses records of 0 bytes or over 128 KiB, so a hostile copy cannot make a reader allocate more.
-The log is not SQLite: it only ever appends and reads in order, and Charter's lockfile pins `libsqlite3-sys` 0.38 through openmls, whose bundled SQLite carries CVE-2026-119375 (RUSTSEC-2026-0459), exactly the "open a database file someone else wrote" case a peer verifying a copied log would be in.
+Exactly one host keeps a room's log, a SQLite database with one row per entry (`seq`, encoded entry), in rollback-journal mode with full fsync.
+The host holds SQLite's exclusive lock for as long as the room is open, so a second host process on the same database is refused at once, and each append is one atomic `INSERT`.
+Charter's lockfile pins `libsqlite3-sys` 0.38 through openmls, whose bundled SQLite 3.53.2 has CVE-2026-119375 (RUSTSEC-2026-0459): opening a database together with a `-wal` file a less trusted party wrote can return stale process memory.
+The log never reaches that case.
+Only the host opens a room database, one it created itself from an empty file it claimed with `create_new`.
+Before SQLite touches the file, the host refuses it if a `-wal` file sits beside it (SQLite reads an existing `-wal` whatever the header says) or if header bytes 18 and 19 are not 1 (rollback journal), and it never switches to WAL.
+Peers never receive a database: they replicate encoded entries, or an export file of length-prefixed entries (`u32be len || entry`), which `read_entries` and `verify_file` parse without SQLite and which refuses records of 0 bytes or over 128 KiB, so a hostile copy cannot make a reader allocate more.
 An author signs a `Message` `[room, author, kind, body, seen]` and hands the host a `Submission` (the message, the author's public key and the signature).
 The host appends it as an `Entry` `[seq, prev, msg, key, sig, host_sig]`: `seq` is the next number, `prev` the hash of the previous entry, `key` the author's public key on their first entry only, and `host_sig` the host's countersignature over everything else.
 Every value is a canonical CBOR array and is decoded by re-encoding, as in charter-core, so one entry has exactly one byte string.
@@ -19,7 +23,7 @@ Entry 0 is a `room.create` signed and countersigned by the host.
 Its body names `repo_id`, `object_id` and the members with their tiers, and the room id is `H("charter-room/room", [host, repo_id, object_id])`, so one host binds one room to one object.
 
 There are no CRDTs and no merge rules: the host's order is the order.
-Peers replicate entries read-only and verify the chain offline with `RoomState::verify_chain` (or `verify_file` on a copied log file).
+Peers replicate entries read-only and verify the chain offline with `RoomState::verify_chain` (or `verify_file` on an export file from `HostLog::export`).
 The host appends through the same `RoomState::apply` a peer runs, so it cannot write a chain peers would reject.
 A peer rejects a broken `seq` or `prev`, a second `room.create`, an author key that is missing or repeated, a bad author or host signature, a message logged twice, a `seen` from the future, a kind over 64 bytes and a body over 64 KiB.
 

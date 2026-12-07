@@ -15,9 +15,12 @@ ignore = [
   # shortcut: remove this entry once risc0-groth16 moves to an ark-relations on tracing-subscriber 0.3.
   "RUSTSEC-2025-0055",
   # libsqlite3-sys 0.38.2 bundled SQLite CVE-2026-119375 (patched in >=0.39.0).
-  # In Cargo.lock only: openmls 0.9 -> optional openmls_sqlite_storage -> refinery/rusqlite 0.40,
-  # a feature Charter never enables, so `cargo tree -i rusqlite --all-features` is empty and no
-  # Charter binary links SQLite. rusqlite 0.40 and refinery pin 0.38, so it cannot be bumped alone.
+  # The bug needs SQLite to open a database with a `-wal` file a less trusted party wrote.
+  # charter-room is the only crate that links it (openmls_sqlite_storage is never enabled): its
+  # host opens only a room database it created, refuses any database with a `-wal` beside it or
+  # a WAL-mode header before SQLite reads it, and never enables WAL; peers get CBOR exports, never
+  # database files (crates/charter-room/src/log.rs, docs/p7/room.md). rusqlite 0.41 cannot be used
+  # alongside openmls_sqlite_storage's rusqlite 0.40, which pins 0.38 (both declare links = "sqlite3").
   # shortcut: remove this entry once openmls_sqlite_storage moves to rusqlite on libsqlite3-sys >=0.39.
   "RUSTSEC-2026-0459",
   # curve25519-dalek 4.1.3 AVX-512 scalar multiplication bug (patched in >=5.1.0; no 4.x fix).

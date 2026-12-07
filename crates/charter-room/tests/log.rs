@@ -26,7 +26,7 @@ fn say(room: [u8; 32], who: &SecretKey, text: &str, seen: u64) -> charter_room::
 
 /// Host (1) with a maintainer (2) and an agent (3); a stranger (9) posts data.
 fn room(dir: &Path) -> (PathBuf, HostLog) {
-    let path = dir.join("room.log");
+    let path = dir.join("room.db");
     let members = [
         (key(2).public_key().nid(), TrustTier::Maintainer),
         (key(3).public_key().nid(), TrustTier::GrantedAgent),
@@ -43,10 +43,10 @@ fn room(dir: &Path) -> (PathBuf, HostLog) {
     (path, log)
 }
 
-/// A peer's copy of the host's file, taken after the host closed it (Windows locks are mandatory).
-fn copy(dir: &Path, from: &Path) -> PathBuf {
+/// A peer's copy of the log: the host's export file, never its database.
+fn copy(dir: &Path, log: &HostLog) -> PathBuf {
     let to = dir.join("peer.log");
-    std::fs::copy(from, &to).expect("copy");
+    log.export(&to).expect("export");
     to
 }
 
@@ -70,9 +70,8 @@ fn chain_error(r: Result<charter_room::RoomState, RoomError>) -> String {
 #[test]
 fn peer_verifies_copy_offline() {
     let dir = tempfile::tempdir().expect("tmp");
-    let (path, log) = room(dir.path());
-    drop(log);
-    let state = verify_file(&copy(dir.path(), &path)).expect("verify");
+    let (_path, log) = room(dir.path());
+    let state = verify_file(&copy(dir.path(), &log)).expect("verify");
     assert_eq!(state.len, 5);
     assert_eq!(state.host, key(1).public_key().nid());
     assert_eq!(
@@ -93,9 +92,8 @@ fn peer_verifies_copy_offline() {
 #[test]
 fn tampered_body_is_detected() {
     let dir = tempfile::tempdir().expect("tmp");
-    let (path, log) = room(dir.path());
-    drop(log);
-    let peer = copy(dir.path(), &path);
+    let (_path, log) = room(dir.path());
+    let peer = copy(dir.path(), &log);
     let mut recs = read_entries(&peer).expect("read");
     let at = recs[2]
         .windows(5)
@@ -110,9 +108,8 @@ fn tampered_body_is_detected() {
 #[test]
 fn missing_entry_is_detected() {
     let dir = tempfile::tempdir().expect("tmp");
-    let (path, log) = room(dir.path());
-    drop(log);
-    let peer = copy(dir.path(), &path);
+    let (_path, log) = room(dir.path());
+    let peer = copy(dir.path(), &log);
     let mut recs = read_entries(&peer).expect("read");
     recs.remove(3);
     write_records(&peer, &recs);
@@ -152,8 +149,7 @@ fn reopen_needs_the_host_key_and_keeps_appending() {
     assert_eq!(e.seq, 5);
     assert!(e.key.is_empty(), "known author's key is not repeated");
     assert_eq!(log.entries(5).expect("tail").len(), 1);
-    drop(log);
-    assert_eq!(verify_file(&path).expect("verify").len, 6);
+    assert_eq!(verify_file(&copy(dir.path(), &log)).expect("verify").len, 6);
 }
 
 #[test]
@@ -169,26 +165,48 @@ fn one_host_process_per_log() {
 }
 
 #[test]
-fn cut_off_tail_fails_a_copy_and_the_host_repairs_it() {
+fn cut_off_export_is_refused() {
+    let dir = tempfile::tempdir().expect("tmp");
+    let (_path, log) = room(dir.path());
+    let peer = copy(dir.path(), &log);
+    // A length header promising more bytes than were sent.
+    let mut bytes = std::fs::read(&peer).expect("read");
+    bytes.extend_from_slice(&[0, 0, 1, 0, 0xA5, 0xA5]);
+    std::fs::write(&peer, &bytes).expect("write");
+    let err = verify_file(&peer).expect_err("cut-off copy refused");
+    assert!(err.to_string().contains("cut off"), "{err}");
+}
+
+/// CVE-2026-119375 needs SQLite to open a `-wal` someone else wrote; the host never does.
+#[test]
+fn host_refuses_a_wal_beside_or_inside_its_database() {
     let dir = tempfile::tempdir().expect("tmp");
     let (path, log) = room(dir.path());
     drop(log);
-    // A crash mid-append: a length header promising more bytes than were written.
-    let mut bytes = std::fs::read(&path).expect("read");
-    bytes.extend_from_slice(&[0, 0, 1, 0, 0xA5, 0xA5]);
-    std::fs::write(&path, &bytes).expect("write");
-    let err = verify_file(&path).expect_err("cut-off copy refused");
-    assert!(err.to_string().contains("cut off"), "{err}");
-    let mut log = HostLog::open(&path, key(1)).expect("host repairs");
-    let r = log.state().room;
-    assert_eq!(
-        log.submit(&say(r, &key(2), "after crash", 4))
-            .expect("append")
-            .seq,
-        5
+    let wal = dir.path().join("room.db-wal");
+    std::fs::write(&wal, [0x37, 0x7f, 0x06, 0x82]).expect("plant wal");
+    let err = HostLog::open(&path, key(1)).err().expect("wal refused");
+    assert!(err.to_string().contains("-wal"), "{err}");
+    std::fs::remove_file(&wal).expect("rm wal");
+    // Flip the header to WAL mode (bytes 18 and 19 = 2).
+    let mut db = std::fs::read(&path).expect("read db");
+    (db[18], db[19]) = (2, 2);
+    std::fs::write(&path, &db).expect("write db");
+    let err = HostLog::open(&path, key(1))
+        .err()
+        .expect("wal header refused");
+    assert!(err.to_string().contains("rollback-journal"), "{err}");
+    (db[18], db[19]) = (1, 1);
+    std::fs::write(&path, &db).expect("restore db");
+    assert!(HostLog::open(&path, key(1)).is_ok());
+    // An export file, or anything else, is not a room database.
+    let other = dir.path().join("not.db");
+    std::fs::write(&other, b"hello").expect("write");
+    assert!(HostLog::open(&other, key(1)).is_err());
+    assert!(
+        !dir.path().join("room.db-wal").exists(),
+        "the host never made a wal"
     );
-    drop(log);
-    assert_eq!(verify_file(&path).expect("clean chain").len, 6);
 }
 
 #[test]
